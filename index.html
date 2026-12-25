@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="الصادرة والواردة">
+<link rel="apple-touch-icon" href="logo.png">
+<title>الصادرة والواردة</title>
+<style>
+:root{--c:#00796b;--bg:#f1f6f8;--card:#fff;--fg:#14242b}
+@media(prefers-color-scheme:dark){:root{--bg:#10171a;--card:#1c262b;--fg:#e8f0f2;color-scheme:dark}}
+body{margin:0;font-family:-apple-system,sans-serif;background:var(--bg);color:var(--fg);padding:env(safe-area-inset-top) 12px env(safe-area-inset-bottom)}
+input,select,button{font:inherit;font-size:16px;padding:11px;border-radius:12px;border:1px solid #9aa;background:var(--card);color:var(--fg);box-sizing:border-box}
+button{background:var(--c);color:#fff;border:0;transition:transform .12s}button:active{transform:scale(.94)}
+input{width:100%;margin:5px 0}
+header{text-align:center;padding:10px}header img{width:90px;border-radius:50%;animation:f 2s ease-in-out infinite alternate}
+@keyframes f{to{transform:translateY(-6px)}}
+@keyframes in{from{opacity:0;transform:translateY(24px)}}
+.card{background:var(--card);border-radius:16px;padding:14px;margin:10px 0;box-shadow:0 2px 8px #0002;animation:in .4s both}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.row>*{flex:1}
+img.photo{width:100%;border-radius:12px;margin:6px 0}
+.hide{display:none}
+table{width:100%;border-collapse:collapse;font-size:12px}td,th{border:1px solid #777;padding:4px}
+#print{display:none}
+#splash{position:fixed;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#00796b,#1565c0,#6a1b9a);animation:bye .6s 2.2s forwards}
+#splash img{width:220px;border-radius:50%;animation:spin 1.5s cubic-bezier(.3,1.6,.5,1) both}
+@keyframes spin{from{transform:rotate(180deg) scale(0)}}
+@keyframes bye{to{opacity:0;visibility:hidden}}
+body:has(#login:not(.hide)){background:linear-gradient(120deg,#00796b,#1565c0,#6a1b9a,#00897b);background-size:300% 300%;animation:bg 8s ease infinite alternate;min-height:100vh}
+@keyframes bg{to{background-position:100% 100%}}
+#bar{position:sticky;top:env(safe-area-inset-top);z-index:2;padding:8px;border-radius:16px;background:linear-gradient(90deg,var(--c),var(--c2,#1565c0))}
+#bar button{background:#fff3}#bar button.on{background:#fff;color:#000}
+#stats{background:linear-gradient(90deg,var(--c),var(--c2,#1565c0));color:#fff;text-align:center}
+#chips{display:flex;gap:6px;overflow-x:auto}#chips button{white-space:nowrap;background:var(--card);color:var(--fg)}#chips button.on{background:var(--c);color:#fff}
+.msg{padding:8px;border-radius:12px;background:#8882;animation:in .3s both}.msg.bad{background:#e5393540}.msg.fixed{background:#43a04740}
+@media print{body{background:#fff;color:#000}#app,#login,header,dialog{display:none!important}#print{display:block}}
+dialog{width:92%;max-height:85vh;border:0;border-radius:18px;background:var(--card);color:var(--fg);animation:in .3s}
+</style>
+</head>
+<body>
+<div id="splash"><img src="logo.png" alt=""></div>
+<header><img src="logo.png" alt="الشعار"><h3>قائمقامية قضاء السماوة</h3></header>
+<div id="login" class="card">
+  <input id="mail" type="email" placeholder="البريد" autocomplete="username">
+  <input id="pass" type="password" placeholder="كلمة المرور" autocomplete="current-password">
+  <div class="row"><button id="go">دخول</button></div>
+  <p id="err"></p>
+</div>
+<div id="app" class="hide">
+  <div class="row" id="bar"><button data-t="وارد" class="on">الواردة</button><button data-t="صادر">الصادرة</button><button id="out">خروج</button></div>
+  <div class="card" id="stats"></div>
+  <input id="q" placeholder="بحث">
+  <div id="chips"></div>
+  <div class="row">
+    <select id="kind"><option>يومي</option><option>أسبوعي</option><option>شهري</option></select>
+    <input id="day" type="date" min="2026-01-01" max="3420-12-31">
+    <button id="rep">تقرير PDF</button>
+  </div>
+  <div class="card"><b>المراسلات</b><div id="msgs" style="max-height:220px;overflow:auto"></div>
+    <input id="text" placeholder="اكتب توجيهاً لهذا القسم"><label><input id="bad" type="checkbox" style="width:auto"> تبليغ خطأ</label><div id="about"></div><div class="row"><button id="send">إرسال التوجيه</button></div></div>
+  <div id="list"></div>
+</div>
+<div id="print"></div>
+<dialog id="box"></dialog>
+<footer style="text-align:center;font-size:12px;padding:14px">تم التطوير بواسطة حسين عبد المجيد<br>© amulie92</footer>
+<script type="module">
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import {getFirestore,collection,onSnapshot,getDocs,addDoc,query,where,doc,updateDoc} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+const app = initializeApp({apiKey:'AIzaSyBBQrIVWgl_knnHhkQXxaw6uysxKyzgeqU',authDomain:'sader-warid.firebaseapp.com',projectId:'sader-warid',appId:'1:221352387955:android:5c7b32295a9595c8ab1106'});
+const auth = getAuth(app), db = getFirestore(app);
+const names = {'kjSOSGSB98gnPI5zsAVrlbbtBhp2':'القائمقام','tdSLcaj7idRRu4F0ih3q1ENN5qX2':'مدير الإدارة'};
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+let books = [], type = 'وارد', stop = [], stopMsg, filter = 'الكل', about = '';
+const today = () => new Date().toLocaleDateString('en-CA');
+const match = (b, f) => f === 'الكل' || (f === 'عاجل' ? b.priority === 'عاجل' : f === 'متأخر' ? !!b.due && b.due < today() && !['منجز', 'محفوظ'].includes(b.status) : (b.status || 'جديد') === f);
+const setAbout = t => { about = t; $('about').textContent = t ? 'بخصوص: ' + t : ''; };
+
+$('go').onclick = () => signInWithEmailAndPassword(auth, $('mail').value.trim(), $('pass').value)
+  .catch(() => $('err').textContent = 'تعذر الدخول، تأكد من البريد وكلمة المرور');
+$('out').onclick = () => signOut(auth);
+onAuthStateChanged(auth, user => {
+  stop.forEach(f => f()); stop = []; stopMsg?.(); books = [];
+  $('list').replaceChildren(); $('msgs').replaceChildren();
+  const ok = user && names[user.uid];
+  $('login').classList.toggle('hide', !!ok);
+  $('app').classList.toggle('hide', !ok);
+  if (user && !ok) { $('err').textContent = 'هذا الحساب مخصص لتطبيق الأندرويد'; signOut(auth); }
+  if (!ok) return;
+  stop.push(onSnapshot(collection(db, 'books'), s => {
+    books = s.docs.map(d => ({id: d.id, ...d.data()})).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+    draw();
+  }, () => alert('لا توجد صلاحية، تأكد من نشر القواعد')));
+  messages();
+});
+
+function messages() {
+  stopMsg?.();
+  stopMsg = onSnapshot(query(collection(db, 'messages'), where('box', '==', type)), s => {
+    $('msgs').replaceChildren(...s.docs.sort((a, b) => b.data().at.localeCompare(a.data().at)).map(d => {
+      const m = d.data(), p = el('p', `${m.name}: ${m.about ? '[' + m.about + '] ' : ''}${m.text}`, 'msg' + (m.error ? (m.fixed ? ' fixed' : ' bad') : ''));
+      if (m.error && !m.fixed) { const b = el('button', 'تم التصحيح'); b.onclick = () => updateDoc(doc(db, 'messages', d.id), {fixed: true}); p.append(' ', b); }
+      if (m.error && m.fixed) p.append(' ✓ تم التصحيح');
+      return p;
+    }));
+  });
+}
+$('send').onclick = () => {
+  const text = $('text').value.trim(), u = auth.currentUser;
+  if (!text) return;
+  addDoc(collection(db, 'messages'), {box: type, from: u.uid, name: names[u.uid], text, about, error: $('bad').checked, fixed: false, at: new Date().toISOString()})
+    .catch(() => alert('تعذر الإرسال'));
+  $('text').value = '';
+  $('bad').checked = false;
+  setAbout('');
+};
+
+const mine = () => books.filter(b => b.type === type);
+function draw() {
+  const all = mine(), q = $('q').value.trim();
+  $('stats').textContent = `${type === 'وارد' ? 'الواردة' : 'الصادرة'} — العدد: ${all.length} | آخر رقم بالسجل: ${all.at(-1)?.no ?? '-'}`;
+  $('chips').replaceChildren(...(type === 'وارد' ? ['الكل', 'جديد', 'قيد الإجراء', 'منجز', 'محفوظ', 'عاجل', 'متأخر'] : []).map(f => {
+    const x = el('button', `${f} (${all.filter(b => match(b, f)).length})`, f === filter ? 'on' : '');
+    x.onclick = () => { filter = f; draw(); };
+    return x;
+  }));
+  $('list').replaceChildren(...all.map((b, i) => [b, i]).reverse()
+    .filter(([b]) => type !== 'وارد' || match(b, filter))
+    .filter(([b]) => [b.no, b.ref, b.subject, b.party, b.clerk, b.receiver, b.date].join(' ').includes(q))
+    .map(([b, i], n) => {
+      const c = el('div', null, 'card');
+      c.style.animationDelay = Math.min(n, 10) * 60 + 'ms';
+      c.append(el('b', `${b.no} — ${b.subject}`), el('div', `${b.party} | ${b.date} | تسلسل ${i + 1}${b.type === 'وارد' ? ' | ' + (b.status || 'جديد') : ''}`));
+      c.onclick = () => open_(b);
+      return c;
+    }));
+}
+$('q').oninput = draw;
+function paint() {
+  const w = type === 'وارد', root = document.documentElement.style;
+  root.setProperty('--c', w ? '#6a1b9a' : '#00796b');
+  root.setProperty('--c2', w ? '#d81b60' : '#1565c0');
+  document.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('on', x.dataset.t === type));
+}
+paint();
+document.querySelectorAll('[data-t]').forEach(x => x.onclick = () => {
+  type = x.dataset.t;
+  paint();
+  setAbout('');
+  draw(); messages();
+});
+
+async function open_(b) {
+  const d = $('box'), close = el('button', 'إغلاق');
+  close.onclick = () => d.close();
+  const labels = {no: 'رقم السجل', ref: 'رقم الكتاب', date: 'التاريخ', subject: 'الموضوع', party: 'الجهة', clerk: 'المسجل', receiver: 'المستلم', note: 'ملاحظات', status: 'الحالة', priority: 'الأهمية', to: 'محال إلى', action: 'الإجراء', due: 'آخر موعد'};
+  d.replaceChildren(close, ...Object.entries(labels).filter(([k]) => b[k]).map(([k, v]) => el('p', `${v}: ${b[k]}`)));
+  const note = el('button', 'توجيه بخصوص هذا الكتاب');
+  note.onclick = () => { setAbout(`رقم ${b.no} - ${b.subject}`); d.close(); $('text').focus(); };
+  d.append(note);
+  d.showModal();
+  try {
+    const photos = await getDocs(collection(db, 'books', b.id, 'photos'));
+    photos.forEach(p => { const img = el('img', null, 'photo'); img.src = 'data:image/jpeg;base64,' + p.data().data.toBase64(); d.append(img); });
+  } catch { d.append(el('p', 'تعذر تحميل الصور')); }
+}
+
+$('rep').onclick = () => {
+  if (!$('day').value) return alert('اختر التاريخ');
+  const [y, m, d] = $('day').value.split('-').map(Number), k = $('kind').value;
+  let from = new Date(y, m - 1, d), to = from;
+  if (k === 'أسبوعي') { from = new Date(y, m - 1, d - from.getDay()); to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 6); }
+  if (k === 'شهري') { from = new Date(y, m - 1, 1); to = new Date(y, m, 0); }
+  const fmt = x => `${x.getFullYear()}/${x.getMonth() + 1}/${x.getDate()}`;
+  const rows = mine().map((b, i) => [i + 1, b.no, b.ref, b.date, b.subject, b.party, b.clerk, b.receiver])
+    .filter(r => { const x = new Date(...String(r[3]).split('/').map((n, j) => n - (j === 1))); return x >= from && x <= to; });
+  const table = el('table');
+  [['التسلسل', 'رقم السجل', 'رقم الكتاب', 'التاريخ', 'الموضوع', 'الجهة', 'المسجل', 'المستلم'], ...rows].forEach(r => {
+    const tr = table.insertRow(); r.forEach(v => tr.insertCell().textContent = v ?? '');
+  });
+  $('print').replaceChildren(el('h3', `تقرير ${k} لل${type} من ${fmt(from)} إلى ${fmt(to)} — العدد: ${rows.length}`), table);
+  window.print();
+};
+</script>
+</body>
+</html>
