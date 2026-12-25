@@ -210,6 +210,12 @@ async function open_(b) {
   const note = el('button', 'توجيه بخصوص هذا الكتاب');
   note.onclick = () => { setAbout(`رقم ${b.no} - ${b.subject}`); d.close(); $('text').focus(); };
   d.append(note);
+  const pr = el('button', 'طباعة / PDF');
+  pr.onclick = () => {
+    const page = [el('h3', 'قائمقامية قضاء السماوة — كتاب ' + b.type), ...[...d.querySelectorAll('p, img')].map(x => x.cloneNode(true))];
+    $('print').replaceChildren(...page); d.close(); window.print();
+  };
+  d.append(pr);
   d.showModal();
   try {
     const photos = await getDocs(collection(db, 'books', b.id, 'photos'));
