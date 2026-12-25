@@ -36,6 +36,16 @@ body:has(#login:not(.hide)){background:linear-gradient(120deg,#00796b,#1565c0,#6
 .msg{padding:8px;border-radius:12px;background:#8882;animation:in .3s both}.msg.bad{background:#e5393540}.msg.fixed{background:#43a04740}
 @media print{body{background:#fff;color:#000}#app,#login,header,dialog{display:none!important}#print{display:block}}
 dialog{width:92%;max-height:85vh;border:0;border-radius:18px;background:var(--card);color:var(--fg);animation:in .3s}
+/* تجميل */
+.card{border:1px solid #ffffff22;border-radius:20px;box-shadow:0 8px 24px #0002}
+header img{border:4px solid #d4af37;box-shadow:0 0 28px #d4af3788;background:#fff}
+button{box-shadow:0 4px 12px #0003;font-weight:600}
+#hello{text-align:center;font-size:19px;font-weight:700;color:#fff;background:linear-gradient(120deg,#8d6e18,#d4af37,#8d6e18);background-size:200% 100%;animation:shine 4s linear infinite;border-radius:20px;padding:16px;margin:10px 0;text-shadow:0 1px 3px #0008}
+body.mudir #hello{background-image:linear-gradient(120deg,#0d47a1,#26c6da,#0d47a1)}
+@keyframes shine{to{background-position:-200% 0}}
+#dash{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#dash button{padding:16px;border-radius:20px;animation:in .5s both;font-size:14px}#dash b{display:block;font-size:32px}
+progress{width:100%;height:14px;accent-color:#43a047}
 </style>
 </head>
 <body>
@@ -48,9 +58,13 @@ dialog{width:92%;max-height:85vh;border:0;border-radius:18px;background:var(--ca
   <p id="err"></p>
 </div>
 <div id="app" class="hide">
-  <div class="row" id="bar"><button data-t="وارد" class="on">الواردة</button><button data-t="صادر">الصادرة</button><button id="out">خروج</button></div>
+  <div id="hello"></div>
+  <div id="dash"></div>
+  <div class="card hide" id="follow"></div>
+  <div class="row" id="bar"><button data-t="وارد" class="on">الواردة</button><button data-t="صادر">الصادرة</button><button data-t="أرشيف">الأرشيف</button><button id="out">خروج</button></div>
   <div class="card" id="stats"></div>
   <input id="q" placeholder="بحث">
+  <div class="card hide" id="arcCard"><b>الأرشفة الإلكترونية</b><div class="row" id="arc"></div></div>
   <div id="chips"></div>
   <div class="row">
     <select id="kind"><option>يومي</option><option>أسبوعي</option><option>شهري</option></select>
@@ -58,7 +72,7 @@ dialog{width:92%;max-height:85vh;border:0;border-radius:18px;background:var(--ca
     <button id="rep">تقرير PDF</button>
   </div>
   <div class="card"><b>المراسلات</b><div id="msgs" style="max-height:220px;overflow:auto"></div>
-    <input id="text" placeholder="اكتب توجيهاً لهذا القسم"><label><input id="bad" type="checkbox" style="width:auto"> تبليغ خطأ</label><div id="about"></div><div class="row"><button id="send">إرسال التوجيه</button></div></div>
+    <input id="text" placeholder="اكتب توجيهاً لهذا القسم"><label><input id="bad" type="checkbox" style="width:auto"> تبليغ خطأ</label><div id="about"></div><label id="bothRow" class="hide"><input id="both" type="checkbox" style="width:auto"> إرسال إلى كل الأقسام</label><div class="row"><button id="send">إرسال التوجيه</button></div></div>
   <div id="list"></div>
 </div>
 <div id="print"></div>
@@ -67,19 +81,22 @@ dialog{width:92%;max-height:85vh;border:0;border-radius:18px;background:var(--ca
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import {getFirestore,collection,onSnapshot,getDocs,addDoc,query,where,doc,updateDoc} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import {getFirestore,collection,onSnapshot,getDocs,addDoc,query,where,doc,updateDoc,deleteDoc} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 const app = initializeApp({apiKey:'AIzaSyBBQrIVWgl_knnHhkQXxaw6uysxKyzgeqU',authDomain:'sader-warid.firebaseapp.com',projectId:'sader-warid',appId:'1:221352387955:android:5c7b32295a9595c8ab1106'});
 const auth = getAuth(app), db = getFirestore(app);
 const names = {'kjSOSGSB98gnPI5zsAVrlbbtBhp2':'القائمقام','tdSLcaj7idRRu4F0ih3q1ENN5qX2':'مدير الإدارة'};
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
-let books = [], type = 'وارد', stop = [], stopMsg, filter = 'الكل', about = '';
+const QAEM = 'kjSOSGSB98gnPI5zsAVrlbbtBhp2';
+const isQ = () => auth.currentUser?.uid === QAEM;
+let books = [], type = 'وارد', stop = [], stopMsg, filter = 'الكل', about = '', arcF = -1;
+const stages = ['لم يُستلم', 'تم الاستلام', 'تمت الأرشفة', 'للأرشيف الورقي'];
 const today = () => new Date().toLocaleDateString('en-CA');
 const match = (b, f) => f === 'الكل' || (f === 'عاجل' ? b.priority === 'عاجل' : f === 'متأخر' ? !!b.due && b.due < today() && !['منجز', 'محفوظ'].includes(b.status) : (b.status || 'جديد') === f);
 const setAbout = t => { about = t; $('about').textContent = t ? 'بخصوص: ' + t : ''; };
 
 $('go').onclick = () => signInWithEmailAndPassword(auth, $('mail').value.trim(), $('pass').value)
-  .catch(() => $('err').textContent = 'تعذر الدخول، تأكد من البريد وكلمة المرور');
+  .catch(e => $('err').textContent = 'تعذر الدخول، تأكد من البريد وكلمة المرور (' + e.code + ')');
 $('out').onclick = () => signOut(auth);
 onAuthStateChanged(auth, user => {
   stop.forEach(f => f()); stop = []; stopMsg?.(); books = [];
@@ -89,6 +106,10 @@ onAuthStateChanged(auth, user => {
   $('app').classList.toggle('hide', !ok);
   if (user && !ok) { $('err').textContent = 'هذا الحساب مخصص لتطبيق الأندرويد'; signOut(auth); }
   if (!ok) return;
+  $('hello').textContent = isQ() ? 'أهلاً بسيادة القائمقام' : 'أهلاً بمدير الإدارة';
+  document.body.classList.toggle('mudir', !isQ());
+  $('bothRow').classList.toggle('hide', !isQ());
+  $('follow').classList.toggle('hide', isQ());
   stop.push(onSnapshot(collection(db, 'books'), s => {
     books = s.docs.map(d => ({id: d.id, ...d.data()})).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
     draw();
@@ -101,8 +122,9 @@ function messages() {
   stopMsg = onSnapshot(query(collection(db, 'messages'), where('box', '==', type)), s => {
     $('msgs').replaceChildren(...s.docs.sort((a, b) => b.data().at.localeCompare(a.data().at)).map(d => {
       const m = d.data(), p = el('p', `${m.name}: ${m.about ? '[' + m.about + '] ' : ''}${m.text}`, 'msg' + (m.error ? (m.fixed ? ' fixed' : ' bad') : ''));
-      if (m.error && !m.fixed) { const b = el('button', 'تم التصحيح'); b.onclick = () => updateDoc(doc(db, 'messages', d.id), {fixed: true}); p.append(' ', b); }
+      if (m.error && !m.fixed && !isQ()) { const b = el('button', 'تم التصحيح'); b.onclick = () => updateDoc(doc(db, 'messages', d.id), {fixed: true}); p.append(' ', b); }
       if (m.error && m.fixed) p.append(' ✓ تم التصحيح');
+      if (m.from === auth.currentUser.uid) { const x = el('button', 'حذف'); x.onclick = () => confirm('حذف هذه الرسالة؟') && deleteDoc(doc(db, 'messages', d.id)); p.append(' ', x); }
       return p;
     }));
   });
@@ -110,29 +132,55 @@ function messages() {
 $('send').onclick = () => {
   const text = $('text').value.trim(), u = auth.currentUser;
   if (!text) return;
-  addDoc(collection(db, 'messages'), {box: type, from: u.uid, name: names[u.uid], text, about, error: $('bad').checked, fixed: false, at: new Date().toISOString()})
-    .catch(() => alert('تعذر الإرسال'));
+  const boxes = isQ() && $('both').checked ? ['وارد', 'صادر', 'أرشيف'] : [type];
+  boxes.forEach(box => addDoc(collection(db, 'messages'), {box, from: u.uid, name: names[u.uid], text, about, error: $('bad').checked, fixed: false, at: new Date().toISOString()})
+    .catch(() => alert('تعذر الإرسال')));
+  $('both').checked = false;
   $('text').value = '';
   $('bad').checked = false;
   setAbout('');
 };
 
 const mine = () => books.filter(b => b.type === type);
+function dashboard() {
+  const inc = books.filter(b => b.type === 'وارد'), out = books.filter(b => b.type === 'صادر');
+  const tiles = [['الواردة', inc.length, 'وارد', 'الكل', '#6a1b9a'], ['الصادرة', out.length, 'صادر', 'الكل', '#00796b'],
+    ['وارد عاجل', inc.filter(b => match(b, 'عاجل')).length, 'وارد', 'عاجل', '#e65100'], ['الأرشيف', books.filter(b => b.type === 'أرشيف').length, 'أرشيف', 'الكل', '#1565c0'], ['وارد متأخر', inc.filter(b => match(b, 'متأخر')).length, 'وارد', 'متأخر', '#c62828']];
+  $('dash').replaceChildren(...tiles.map(([label, n, t, f, color]) => {
+    const x = el('button'); x.style.background = `linear-gradient(135deg,${color},${color}bb)`;
+    x.append(el('b', n), label);
+    x.onclick = () => { type = t; filter = f; paint(); setAbout(''); draw(); messages(); $('list').scrollIntoView({behavior: 'smooth'}); };
+    return x;
+  }));
+  if (isQ()) return;
+  const done = inc.filter(b => ['منجز', 'محفوظ'].includes(b.status)).length;
+  const who = {}; books.forEach(b => who[b.clerk] = (who[b.clerk] || 0) + 1);
+  const bar = el('progress'); bar.max = inc.length || 1; bar.value = done;
+  $('follow').replaceChildren(el('b', 'متابعة الأقسام'), el('p', `إنجاز الوارد: ${done} من ${inc.length}`), bar,
+    ...Object.entries(who).map(([k, v]) => el('div', `${k}: ${v} كتاب`)));
+}
 function draw() {
+  dashboard();
   const all = mine(), q = $('q').value.trim();
-  $('stats').textContent = `${type === 'وارد' ? 'الواردة' : 'الصادرة'} — العدد: ${all.length} | آخر رقم بالسجل: ${all.at(-1)?.no ?? '-'}`;
+  $('stats').textContent = `${{'وارد': 'الواردة', 'صادر': 'الصادرة', 'أرشيف': 'الأرشيف'}[type]} — العدد: ${all.length} | آخر رقم بالسجل: ${all.at(-1)?.no ?? '-'}`;
+  $('arc').replaceChildren(...stages.map((t, i) => {
+    const x = el('button', `${t} (${all.filter(b => (b.arcStage || 0) === i).length})`);
+    x.style.opacity = arcF < 0 || arcF === i ? 1 : .45;
+    x.onclick = () => { arcF = arcF === i ? -1 : i; draw(); };
+    return x;
+  }));
   $('chips').replaceChildren(...(type === 'وارد' ? ['الكل', 'جديد', 'قيد الإجراء', 'منجز', 'محفوظ', 'عاجل', 'متأخر'] : []).map(f => {
     const x = el('button', `${f} (${all.filter(b => match(b, f)).length})`, f === filter ? 'on' : '');
     x.onclick = () => { filter = f; draw(); };
     return x;
   }));
   $('list').replaceChildren(...all.map((b, i) => [b, i]).reverse()
-    .filter(([b]) => type !== 'وارد' || match(b, filter))
+    .filter(([b]) => (type !== 'وارد' || match(b, filter)) && (arcF < 0 || (b.arcStage || 0) === arcF))
     .filter(([b]) => [b.no, b.ref, b.subject, b.party, b.clerk, b.receiver, b.date].join(' ').includes(q))
     .map(([b, i], n) => {
       const c = el('div', null, 'card');
       c.style.animationDelay = Math.min(n, 10) * 60 + 'ms';
-      c.append(el('b', `${b.no} — ${b.subject}`), el('div', `${b.party} | ${b.date} | تسلسل ${i + 1}${b.type === 'وارد' ? ' | ' + (b.status || 'جديد') : ''}`));
+      c.append(el('b', `${b.no} — ${b.subject}`), el('div', `${b.party} | ${b.date} | تسلسل ${i + 1}${b.type === 'وارد' ? ' | ' + (b.status || 'جديد') : ''} ${b.type === 'أرشيف' ? ' | ' + stages[b.arcStage || 0] : ''}`));
       c.onclick = () => open_(b);
       return c;
     }));
@@ -140,7 +188,9 @@ function draw() {
 $('q').oninput = draw;
 function paint() {
   const w = type === 'وارد', root = document.documentElement.style;
-  root.setProperty('--c', w ? '#6a1b9a' : '#00796b');
+  root.setProperty('--c', w ? '#6a1b9a' : type === 'أرشيف' ? '#1565c0' : '#00796b');
+  $('arcCard').classList.toggle('hide', type !== 'أرشيف');
+  arcF = -1;
   root.setProperty('--c2', w ? '#d81b60' : '#1565c0');
   document.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('on', x.dataset.t === type));
 }
@@ -155,7 +205,7 @@ document.querySelectorAll('[data-t]').forEach(x => x.onclick = () => {
 async function open_(b) {
   const d = $('box'), close = el('button', 'إغلاق');
   close.onclick = () => d.close();
-  const labels = {no: 'رقم السجل', ref: 'رقم الكتاب', date: 'التاريخ', subject: 'الموضوع', party: 'الجهة', clerk: 'المسجل', receiver: 'المستلم', note: 'ملاحظات', status: 'الحالة', priority: 'الأهمية', to: 'محال إلى', action: 'الإجراء', due: 'آخر موعد'};
+  const labels = {no: 'رقم السجل', ref: 'رقم الكتاب', date: 'التاريخ', subject: 'الموضوع', party: 'الجهة', clerk: 'المسجل', receiver: 'المستلم', note: 'ملاحظات', status: 'الحالة', priority: 'الأهمية', to: 'محال إلى', action: 'الإجراء', due: 'آخر موعد', arcReceived: 'تم الاستلام', arcArchived: 'تمت الأرشفة', arcDelivered: 'سُلّم للأرشيف الورقي', arcKeeper: 'موظف الأرشيف'};
   d.replaceChildren(close, ...Object.entries(labels).filter(([k]) => b[k]).map(([k, v]) => el('p', `${v}: ${b[k]}`)));
   const note = el('button', 'توجيه بخصوص هذا الكتاب');
   note.onclick = () => { setAbout(`رقم ${b.no} - ${b.subject}`); d.close(); $('text').focus(); };
